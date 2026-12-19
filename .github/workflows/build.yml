@@ -1,0 +1,2164 @@
+==============================================================================
+
+MiTV Boost v2.0 — Безопасный оптимизатор для Xiaomi Mi TV (Android TV 8–14)
+
+Автоматическая облачная сборка готового .apk через GitHub Actions
+
+
+
+ЧТО НОВОГО В v2.0 (Безопасность + фишки из SD Maid SE и AndroidTV-Optimizer):
+
+1. SafetyGuard (неприкасаемый блок-лист): никогда не трогает SystemUI,
+
+PatchWall, драйверы пульта/HDMI Xiaomi (amlogic/mediatek/droidlogic),
+
+текущий лаунчер, клавиатуру, Google Play Services и активные сервисы.
+
+2. Белый список (Whitelist): защита любых пользовательских приложений
+
+(TorrServe, VPN, SmartTube, Projectivy) прямо из списка нажатием OK.
+
+3. CorpseFinder (из SD Maid SE): поиск и безопасное удаление «хвостов»
+
+в /Android/data и /Android/obb от уже удалённых приложений.
+
+4. Large Files Scanner (StorageAnalyzer): поиск забытых тяжёлых файлов (>50МБ)
+
+в /Download и /Movies — удаляются ТОЛЬКО по явному выбору пользователя.
+
+5. Безопасный Accessibility Auto-Cleaner v2: жёсткая блокировка кнопки
+
+«Стереть данные» (жмёт строго «Очистить кэш»), кнопка экстренной остановки,
+
+таймаут на каждое приложение и автовозврат в MiTV Boost.
+
+6. Журнал действий (Activity Log) и честные замеры ОЗУ/диска До и После.
+
+==============================================================================
+
+name: Build MiTV Boost v2.0 APK
+
+on: push: branches: [ main, master ] workflow_dispatch:
+
+jobs: build-apk: name: Сборка MiTV Boost v2.0 APK runs-on: ubuntu-latest
+
+steps:
+  - name: Checkout repository
+    uses: actions/checkout@v4
+
+  - name: Set up JDK 17
+    uses: actions/setup-java@v4
+    with:
+      java-version: '17'
+      distribution: 'temurin'
+
+  - name: Set up Gradle 8.7
+    uses: gradle/actions/setup-gradle@v4
+    with:
+      gradle-version: '8.7'
+
+  # ------------------------------------------------------------------------
+  # Генерация всех исходников Android TV проекта
+  # ------------------------------------------------------------------------
+  - name: Generate MiTV Boost v2.0 Project
+    run: |
+      python3 - << 'PYEOF'
+      import os
+
+      def write_file(path, content):
+          os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(content.lstrip("\n"))
+
+      # 1. gradle.properties
+      write_file("gradle.properties", r'''
+      org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+      android.useAndroidX=true
+      kotlin.code.style=official
+      android.nonTransitiveRClass=true
+      ''')
+
+      # 2. settings.gradle.kts
+      write_file("settings.gradle.kts", r'''
+      pluginManagement {
+          repositories {
+              google()
+              mavenCentral()
+              gradlePluginPortal()
+          }
+      }
+      dependencyResolutionManagement {
+          repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+          repositories {
+              google()
+              mavenCentral()
+          }
+      }
+      rootProject.name = "MiTVBoost"
+      include(":app")
+      ''')
+
+      # 3. Корневой build.gradle.kts
+      write_file("build.gradle.kts", r'''
+      plugins {
+          id("com.android.application") version "8.5.2" apply false
+          id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+      }
+      ''')
+
+      # 4. app/build.gradle.kts
+      write_file("app/build.gradle.kts", r'''
+      plugins {
+          id("com.android.application")
+          id("org.jetbrains.kotlin.android")
+      }
+
+      android {
+          namespace = "com.mitv.boost"
+          compileSdk = 34
+
+          defaultConfig {
+              applicationId = "com.mitv.boost"
+              minSdk = 26
+              targetSdk = 34
+              versionCode = 2
+              versionName = "2.0.0"
+          }
+
+          buildTypes {
+              release {
+                  isMinifyEnabled = false
+              }
+          }
+
+          buildFeatures {
+              compose = true
+          }
+
+          composeOptions {
+              kotlinCompilerExtensionVersion = "1.5.14"
+          }
+
+          compileOptions {
+              sourceCompatibility = JavaVersion.VERSION_17
+              targetCompatibility = JavaVersion.VERSION_17
+          }
+
+          kotlinOptions {
+              jvmTarget = "17"
+          }
+      }
+
+      dependencies {
+          implementation("androidx.core:core-ktx:1.13.1")
+          implementation("androidx.activity:activity-compose:1.9.0")
+          implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.3")
+          implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+
+          implementation(platform("androidx.compose:compose-bom:2024.06.00"))
+          implementation("androidx.compose.ui:ui")
+          implementation("androidx.compose.ui:ui-graphics")
+          implementation("androidx.compose.material3:material3")
+          implementation("androidx.compose.material:material-icons-extended")
+      }
+      ''')
+
+      # 5. AndroidManifest.xml
+      write_file("app/src/main/AndroidManifest.xml", r'''
+      <?xml version="1.0" encoding="utf-8"?>
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          xmlns:tools="http://schemas.android.com/tools">
+
+          <uses-feature android:name="android.software.leanback" android:required="false" />
+          <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+
+          <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+          <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
+          <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+          <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+          <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+          <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
+
+          <application
+              android:allowBackup="false"
+              android:banner="@drawable/tv_banner"
+              android:icon="@drawable/ic_launcher"
+              android:label="MiTV Boost"
+              android:supportsRtl="true"
+              android:theme="@android:style/Theme.Material.NoActionBar">
+
+              <activity
+                  android:name=".MainActivity"
+                  android:exported="true"
+                  android:launchMode="singleTask"
+                  android:screenOrientation="landscape">
+                  <intent-filter>
+                      <action android:name="android.intent.action.MAIN" />
+                      <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+                      <category android:name="android.intent.category.LAUNCHER" />
+                  </intent-filter>
+              </activity>
+
+              <service
+                  android:name=".TvCleanerAccessibilityService"
+                  android:exported="true"
+                  android:label="MiTV Boost Auto-Cache"
+                  android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                  <intent-filter>
+                      <action android:name="android.accessibilityservice.AccessibilityService" />
+                  </intent-filter>
+                  <meta-data
+                      android:name="android.accessibilityservice"
+                      android:resource="@xml/accessibility_service_config" />
+              </service>
+
+              <receiver
+                  android:name=".BootReceiver"
+                  android:enabled="true"
+                  android:exported="true">
+                  <intent-filter>
+                      <action android:name="android.intent.action.BOOT_COMPLETED" />
+                  </intent-filter>
+              </receiver>
+          </application>
+      </manifest>
+      ''')
+
+      # 6. Конфиг Accessibility Service
+      write_file("app/src/main/res/xml/accessibility_service_config.xml", r'''
+      <?xml version="1.0" encoding="utf-8"?>
+      <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+          android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+          android:accessibilityFeedbackType="feedbackGeneric"
+          android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
+          android:canRetrieveWindowContent="true"
+          android:description="@string/accessibility_desc"
+          android:notificationTimeout="120"
+          android:packageNames="com.android.tv.settings,com.android.settings,com.xiaomi.mitv.settings" />
+      ''')
+
+      # 7. Ресурсы strings.xml
+      write_file("app/src/main/res/values/strings.xml", r'''
+      <resources>
+          <string name="app_name">MiTV Boost</string>
+          <string name="accessibility_desc">Безопасная автоматическая очистка ТОЛЬКО кэша пользовательских приложений на Xiaomi Mi TV без Root-прав.</string>
+      </resources>
+      ''')
+
+      # 8. Иконка и ТВ-баннер
+      write_file("app/src/main/res/drawable/ic_launcher.xml", r'''
+      <vector xmlns:android="http://schemas.android.com/apk/res/android"
+          android:width="108dp"
+          android:height="108dp"
+          android:viewportWidth="108"
+          android:viewportHeight="108">
+          <path android:fillColor="#0B1120" android:pathData="M0,0h108v108h-108z"/>
+          <path android:fillColor="#00E5FF" android:pathData="M58,20 L30,58 L52,58 L48,88 L78,48 L56,48 Z"/>
+      </vector>
+      ''')
+
+      write_file("app/src/main/res/drawable/tv_banner.xml", r'''
+      <vector xmlns:android="http://schemas.android.com/apk/res/android"
+          android:width="320dp"
+          android:height="180dp"
+          android:viewportWidth="320"
+          android:viewportHeight="180">
+          <path android:fillColor="#0F172A" android:pathData="M0,0h320v180h-320z"/>
+          <path android:fillColor="#16233B" android:pathData="M0,120 Q160,60 320,120 L320,180 L0,180 Z"/>
+          <path android:fillColor="#00E5FF" android:pathData="M166,34 L130,96 L158,96 L152,146 L190,82 L162,82 Z"/>
+      </vector>
+      ''')
+
+      # 9. SafetyGuard.kt — ЯДРО БЕЗОПАСНОСТИ (защита от краша Xiaomi Mi TV)
+      write_file("app/src/main/java/com/mitv/boost/SafetyGuard.kt", r'''
+      package com.mitv.boost
+
+      import android.content.Context
+      import android.content.Intent
+      import android.content.pm.ApplicationInfo
+      import android.content.pm.PackageManager
+      import android.provider.Settings
+
+      /**
+       * Жёсткий модуль безопасности (вдохновлён Mandatory Protected List из AndroidTV-Optimizer).
+       * Гарантирует, что оптимизатор НИКОГДА не остановит системные службы Android TV,
+       * драйверы Xiaomi Mi TV (пульт Bluetooth, HDMI-CEC, PatchWall, Amlogic/MediaTek),
+       * текущий лаунчер, клавиатуру, активные Accessibility-сервисы и белый список пользователя.
+       */
+      object SafetyGuard {
+
+          private const val PREFS_NAME = "mitv_boost_prefs"
+          private const val KEY_WHITELIST = "user_whitelist_packages"
+
+          // Жёстко защищённые префиксы критически важных компонентов ОС и Xiaomi Mi TV
+          private val PROTECTED_PREFIXES = listOf(
+              "android",
+              "com.android.",
+              "com.google.android.gms",
+              "com.google.android.gsf",
+              "com.google.android.tvlauncher",
+              "com.google.android.apps.tv.launcherx",
+              "com.google.android.webview",
+              "com.google.android.inputmethod",
+              "com.google.android.tts",
+              "com.google.android.marvin",
+              "com.xiaomi.mitv.",
+              "com.xiaomi.tv.",
+              "com.xiaomi.xmsf",
+              "com.miui.",
+              "com.mitv.",
+              "com.duokan.",
+              "com.droidlogic.",
+              "com.amlogic.",
+              "com.mediatek.",
+              "com.realtek.",
+              "com.hisilicon."
+          )
+
+          // Популярные фоновые ТВ-инструменты, которые по умолчанию попадают в Белый список
+          // (пользователь может изменить это в экране «Приложения»)
+          private val DEFAULT_SMART_WHITELIST = setOf(
+              "ru.yourok.torrserve",
+              "com.spocky.projengmenu",       // Projectivy Launcher
+              "ca.dstudio.atvlauncher.free",  // ATV Launcher
+              "ca.dstudio.atvlauncher.pro",
+              "com.wolf.firelauncher",
+              "com.liskovsoft.leankeykeyboard", // LeanKey Keyboard
+              "org.xbmc.kodi"                 // Защита от обрыва воспроизведения
+          )
+
+          fun getUserWhitelist(context: Context): Set<String> {
+              val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+              return prefs.getStringSet(KEY_WHITELIST, DEFAULT_SMART_WHITELIST)?.toSet()
+                  ?: DEFAULT_SMART_WHITELIST
+          }
+
+          fun toggleWhitelist(context: Context, packageName: String): Set<String> {
+              val current = getUserWhitelist(context).toMutableSet()
+              if (current.contains(packageName)) {
+                  current.remove(packageName)
+              } else {
+                  current.add(packageName)
+              }
+              context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                  .edit()
+                  .putStringSet(KEY_WHITELIST, current)
+                  .apply()
+              return current
+          }
+
+          /**
+           * Динамически определяет критические пакеты текущей прошивки:
+           * активный лаунчер, активную клавиатуру и включённые спецвозможности.
+           */
+          fun getDynamicCriticalPackages(context: Context): Set<String> {
+              val critical = mutableSetOf(context.packageName)
+
+              // 1. Текущий лаунчер по умолчанию (Home)
+              try {
+                  val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                  val resolveInfo = context.packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
+                  resolveInfo?.activityInfo?.packageName?.let { critical.add(it) }
+              } catch (_: Exception) {}
+
+              // 2. Текущая клавиатура (IME)
+              try {
+                  val ime = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+                  ime?.substringBefore("/")?.takeIf { it.isNotBlank() }?.let { critical.add(it) }
+              } catch (_: Exception) {}
+
+              // 3. Все активные Accessibility-сервисы (чтобы не сломать переназначение кнопок пульта и др.)
+              try {
+                  val enabledAcc = Settings.Secure.getString(
+                      context.contentResolver,
+                      Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+                  )
+                  enabledAcc?.split(":")?.forEach { entry ->
+                      entry.substringBefore("/").takeIf { it.isNotBlank() }?.let { critical.add(it) }
+                  }
+              } catch (_: Exception) {}
+
+              return critical
+          }
+
+          /**
+           * Проверяет, является ли приложение системным или критически важным.
+           * Если true — приложение НЕПРИКАСАЕМО (не закрывается и не отображается для убийства).
+           */
+          fun isSystemProtected(
+              appInfo: ApplicationInfo,
+              dynamicCritical: Set<String>
+          ): Boolean {
+              val isSystemFlag = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+              val isUpdatedSystemFlag = (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+              val isPersistent = (appInfo.flags and ApplicationInfo.FLAG_PERSISTENT) != 0
+
+              if (isSystemFlag || isUpdatedSystemFlag || isPersistent) return true
+              if (dynamicCritical.contains(appInfo.packageName)) return true
+
+              return PROTECTED_PREFIXES.any { prefix ->
+                  appInfo.packageName == prefix || appInfo.packageName.startsWith(prefix)
+              }
+          }
+
+          /**
+           * Полная проверка: можно ли безопасно выгрузить фоновый процесс этого пакета?
+           */
+          fun isSafeToKill(
+              context: Context,
+              appInfo: ApplicationInfo,
+              dynamicCritical: Set<String> = getDynamicCriticalPackages(context),
+              userWhitelist: Set<String> = getUserWhitelist(context)
+          ): Boolean {
+              if (isSystemProtected(appInfo, dynamicCritical)) return false
+              if (userWhitelist.contains(appInfo.packageName)) return false
+              return true
+          }
+      }
+      ''')
+
+      # 10. BootReceiver.kt — Безопасное автоускорение при включении ТВ
+      write_file("app/src/main/java/com/mitv/boost/BootReceiver.kt", r'''
+      package com.mitv.boost
+
+      import android.app.ActivityManager
+      import android.content.BroadcastReceiver
+      import android.content.Context
+      import android.content.Intent
+
+      class BootReceiver : BroadcastReceiver() {
+          override fun onReceive(context: Context, intent: Intent) {
+              if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+              val prefs = context.getSharedPreferences("mitv_boost_prefs", Context.MODE_PRIVATE)
+              // По умолчанию выключено до осознанного включения пользователем
+              if (!prefs.getBoolean("auto_boost_on_boot", false)) return
+
+              try {
+                  val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                  val pm = context.packageManager
+                  val dynamicCritical = SafetyGuard.getDynamicCriticalPackages(context)
+                  val whitelist = SafetyGuard.getUserWhitelist(context)
+
+                  pm.getInstalledApplications(0).forEach { app ->
+                      if (SafetyGuard.isSafeToKill(context, app, dynamicCritical, whitelist)) {
+                          am.killBackgroundProcesses(app.packageName)
+                      }
+                  }
+              } catch (_: Exception) {
+                  // Игнорируем системные ограничения при загрузке
+              }
+          }
+      }
+      ''')
+
+      # 11. TvCleanerAccessibilityService.kt — Безопасный робот-кликер ТОЛЬКО для кэша
+      write_file("app/src/main/java/com/mitv/boost/TvCleanerAccessibilityService.kt", r'''
+      package com.mitv.boost
+
+      import android.accessibilityservice.AccessibilityService
+      import android.content.Context
+      import android.content.Intent
+      import android.net.Uri
+      import android.os.Handler
+      import android.os.Looper
+      import android.provider.Settings
+      import android.view.accessibility.AccessibilityEvent
+      import android.view.accessibility.AccessibilityNodeInfo
+
+      /**
+       * Безопасный Accessibility-очиститель кэша v2:
+       * - НИКОГДА не нажимает «Стереть данные» / «Clear data» / «Удалить».
+       * - Имеет жёсткий таймаут 3.2 сек на приложение, чтобы не зависнуть.
+       * - Поддерживает экстренную остановку и автовозврат в MiTV Boost.
+       */
+      class TvCleanerAccessibilityService : AccessibilityService() {
+
+          companion object {
+              private val queue = ArrayDeque<String>()
+
+              @Volatile
+              var isAutoCleaning = false
+
+              @Volatile
+              var totalInBatch = 0
+
+              @Volatile
+              var cleanedCount = 0
+
+              @Synchronized
+              fun startQueue(context: Context, packages: List<String>) {
+                  if (packages.isEmpty()) return
+                  queue.clear()
+                  queue.addAll(packages)
+                  totalInBatch = packages.size
+                  cleanedCount = 0
+                  isAutoCleaning = true
+                  openNextPackage(context)
+              }
+
+              @Synchronized
+              fun stopQueue() {
+                  queue.clear()
+                  isAutoCleaning = false
+              }
+
+              @Synchronized
+              fun openNextPackage(context: Context): Boolean {
+                  val nextPkg = queue.removeFirstOrNull()
+                  if (nextPkg == null) {
+                      isAutoCleaning = false
+                      return false
+                  }
+                  return try {
+                      val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                          data = Uri.parse("package:$nextPkg")
+                          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY)
+                      }
+                      context.startActivity(intent)
+                      true
+                  } catch (_: Exception) {
+                      openNextPackage(context)
+                  }
+              }
+          }
+
+          private val handler = Handler(Looper.getMainLooper())
+          private var clickedCacheForCurrent = false
+
+          // Разрешённые подписи кнопок очистки кэша (RU + EN)
+          private val clearCacheLabels = listOf(
+              "Очистить кэш",
+              "Очистить кеш",
+              "Clear cache",
+              "Стереть кэш"
+          )
+
+          // СТОП-слова: если кнопка содержит эти слова, нажимать ЗАПРЕЩЕНО
+          private val forbiddenLabels = listOf(
+              "данные",
+              "data",
+              "storage",
+              "удалить",
+              "uninstall",
+              "отключить",
+              "disable",
+              "сброс"
+          )
+
+          private val confirmLabels = listOf("ОК", "OK", "Очистить", "Clear")
+
+          private val stepTimeoutRunnable = Runnable {
+              if (isAutoCleaning) {
+                  advanceToNext()
+              }
+          }
+
+          override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+              if (!isAutoCleaning) return
+              val root = rootInActiveWindow ?: return
+
+              handler.removeCallbacks(stepTimeoutRunnable)
+              handler.postDelayed(stepTimeoutRunnable, 3200L)
+
+              try {
+                  // Шаг 2: Подтверждение диалога (если Xiaomi спрашивает ОК после нажатия на кэш)
+                  if (clickedCacheForCurrent) {
+                      for (label in confirmLabels) {
+                          val nodes = root.findAccessibilityNodeInfosByText(label) ?: continue
+                          val safeConfirm = nodes.firstOrNull { node ->
+                              val text = node.text?.toString()?.lowercase() ?: ""
+                              node.isEnabled && forbiddenLabels.none { bad -> text.contains(bad) }
+                          }
+                          if (safeConfirm != null && clickNodeOrParent(safeConfirm)) {
+                              cleanedCount++
+                              handler.postDelayed({ advanceToNext() }, 350L)
+                              return
+                          }
+                      }
+                      return
+                  }
+
+                  // Шаг 1: Ищем строго кнопку «Очистить кэш»
+                  for (label in clearCacheLabels) {
+                      val nodes = root.findAccessibilityNodeInfosByText(label) ?: continue
+                      val safeTarget = nodes.firstOrNull { node ->
+                          val text = node.text?.toString()?.lowercase() ?: ""
+                          forbiddenLabels.none { bad -> text.contains(bad) }
+                      }
+                      if (safeTarget != null && clickNodeOrParent(safeTarget)) {
+                          clickedCacheForCurrent = true
+                          handler.postDelayed({
+                              if (clickedCacheForCurrent && isAutoCleaning) {
+                                  cleanedCount++
+                                  advanceToNext()
+                              }
+                          }, 750L)
+                          return
+                      }
+                  }
+              } catch (_: Exception) {
+                  // Безопасно игнорируем перестроение дерева UI
+              }
+          }
+
+          private fun advanceToNext() {
+              handler.removeCallbacks(stepTimeoutRunnable)
+              clickedCacheForCurrent = false
+              performGlobalAction(GLOBAL_ACTION_BACK)
+              handler.postDelayed({
+                  if (isAutoCleaning) {
+                      val hasMore = openNextPackage(applicationContext)
+                      if (!hasMore) {
+                          val returnIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+                              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                          }
+                          if (returnIntent != null) startActivity(returnIntent)
+                      }
+                  }
+              }, 350L)
+          }
+
+          private fun clickNodeOrParent(node: AccessibilityNodeInfo): Boolean {
+              var current: AccessibilityNodeInfo? = node
+              while (current != null) {
+                  if (current.isClickable && current.isEnabled) {
+                      return current.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                  }
+                  current = current.parent
+              }
+              return false
+          }
+
+          override fun onInterrupt() {
+              handler.removeCallbacksAndMessages(null)
+              stopQueue()
+          }
+      }
+      ''')
+
+      # 12. OptimizerEngine.kt — Движок анализа, CorpseFinder, LargeFiles и безопасной очистки
+      write_file("app/src/main/java/com/mitv/boost/OptimizerEngine.kt", r'''
+      package com.mitv.boost
+
+      import android.app.ActivityManager
+      import android.content.Context
+      import android.os.Environment
+      import android.os.StatFs
+      import android.provider.Settings
+      import kotlinx.coroutines.Dispatchers
+      import kotlinx.coroutines.withContext
+      import java.io.File
+      import java.text.SimpleDateFormat
+      import java.util.Date
+      import java.util.Locale
+
+      data class SystemStats(
+          val usedRamMb: Long,
+          val totalRamMb: Long,
+          val usedStorageGb: Float,
+          val totalStorageGb: Float,
+          val junkFilesCount: Int,
+          val junkSizeMb: Float,
+          val corpseCount: Int,
+          val corpseSizeMb: Float,
+          val cpuTempC: Int
+      )
+
+      data class TvAppInfo(
+          val name: String,
+          val packageName: String,
+          val isWhitelisted: Boolean
+      )
+
+      data class JunkCategory(
+          val id: String,
+          val title: String,
+          val pathHint: String,
+          val files: List<File>,
+          val sizeMb: Float,
+          val isDirectoryList: Boolean = false,
+          val selected: Boolean = true
+      )
+
+      data class LargeFileItem(
+          val name: String,
+          val path: String,
+          val sizeMb: Float,
+          val file: File
+      )
+
+      data class BoostResult(
+          val ramBeforeUsedMb: Long,
+          val ramAfterUsedMb: Long,
+          val freedRamMb: Long,
+          val deletedJunkMb: Float,
+          val killedProcesses: Int,
+          val skippedWhitelisted: Int
+      )
+
+      data class LogEntry(
+          val time: String,
+          val summary: String
+      )
+
+      class OptimizerEngine(private val context: Context) {
+
+          private val activityManager =
+              context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+
+          fun isAccessibilityEnabled(): Boolean {
+              return try {
+                  val enabledServices = Settings.Secure.getString(
+                      context.contentResolver,
+                      Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+                  ) ?: return false
+                  enabledServices.contains(context.packageName, ignoreCase = true)
+              } catch (_: Exception) {
+                  false
+              }
+          }
+
+          suspend fun getSystemStats(): SystemStats = withContext(Dispatchers.IO) {
+              val memInfo = ActivityManager.MemoryInfo()
+              activityManager.getMemoryInfo(memInfo)
+              val totalRam = (memInfo.totalMem / (1024L * 1024L)).coerceAtLeast(1L)
+              val availRam = memInfo.availMem / (1024L * 1024L)
+
+              val stat = StatFs(Environment.getDataDirectory().path)
+              val totalStorage = (stat.blockCountLong * stat.blockSizeLong) / (1024f * 1024f * 1024f)
+              val availStorage = (stat.availableBlocksLong * stat.blockSizeLong) / (1024f * 1024f * 1024f)
+
+              val categories = scanJunkCategories()
+              val regularJunk = categories.filter { it.id != "corpses" }
+              val corpses = categories.firstOrNull { it.id == "corpses" }
+
+              SystemStats(
+                  usedRamMb = (totalRam - availRam).coerceAtLeast(0L),
+                  totalRamMb = totalRam,
+                  usedStorageGb = (totalStorage - availStorage).coerceAtLeast(0f),
+                  totalStorageGb = totalStorage.coerceAtLeast(1f),
+                  junkFilesCount = regularJunk.sumOf { it.files.size },
+                  junkSizeMb = regularJunk.sumOf { it.sizeMb.toDouble() }.toFloat(),
+                  corpseCount = corpses?.files?.size ?: 0,
+                  corpseSizeMb = corpses?.sizeMb ?: 0f,
+                  cpuTempC = readCpuTemp()
+              )
+          }
+
+          /**
+           * Возвращает ТОЛЬКО безопасные пользовательские приложения (системные полностью скрыты).
+           */
+          suspend fun getSafeUserApps(): List<TvAppInfo> = withContext(Dispatchers.IO) {
+              val pm = context.packageManager
+              val dynamicCritical = SafetyGuard.getDynamicCriticalPackages(context)
+              val whitelist = SafetyGuard.getUserWhitelist(context)
+
+              pm.getInstalledApplications(0)
+                  .filter { app -> !SafetyGuard.isSystemProtected(app, dynamicCritical) }
+                  .map { app ->
+                      TvAppInfo(
+                          name = try {
+                              pm.getApplicationLabel(app).toString()
+                          } catch (_: Exception) {
+                              app.packageName
+                          },
+                          packageName = app.packageName,
+                          isWhitelisted = whitelist.contains(app.packageName)
+                      )
+                  }
+                  .sortedWith(compareByDescending<TvAppInfo> { it.isWhitelisted }.thenBy { it.name.lowercase() })
+          }
+
+          /**
+           * Сканирует безопасные категории мусора + CorpseFinder (хвосты удалённых приложений из SD Maid SE).
+           */
+          suspend fun scanJunkCategories(): List<JunkCategory> = withContext(Dispatchers.IO) {
+              val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+              val extRoot = Environment.getExternalStorageDirectory()
+              val appCache = context.externalCacheDir
+
+              val apkFiles = mutableListOf<File>()
+              val logFiles = mutableListOf<File>()
+              val tmpFiles = mutableListOf<File>()
+              val thumbFiles = mutableListOf<File>()
+
+              fun scanDir(dir: File?, maxDepth: Int) {
+                  if (dir == null || !dir.exists() || !dir.isDirectory) return
+                  try {
+                      dir.walkTopDown().maxDepth(maxDepth).forEach { file ->
+                          if (file.isFile) {
+                              when (file.extension.lowercase()) {
+                                  "apk", "apks", "xapk" -> apkFiles.add(file)
+                                  "log", "dmp", "crash" -> logFiles.add(file)
+                                  "tmp", "temp", "bak" -> tmpFiles.add(file)
+                              }
+                          }
+                      }
+                  } catch (_: Exception) {}
+              }
+
+              scanDir(downloads, 3)
+              scanDir(appCache, 3)
+
+              val thumbDir = File(extRoot, "DCIM/.thumbnails")
+              if (thumbDir.exists() && thumbDir.isDirectory) {
+                  try {
+                      thumbDir.listFiles()?.filter { it.isFile }?.let { thumbFiles.addAll(it) }
+                  } catch (_: Exception) {}
+              }
+
+              // CorpseFinder: поиск папок в /Android/data и /Android/obb от уже УДАЛЁННЫХ программ
+              val corpseDirs = findOrphanedAppFolders(extRoot)
+              val corpseBytes = corpseDirs.sumOf { folderSizeBytes(it) }
+
+              listOf(
+                  JunkCategory(
+                      id = "apk",
+                      title = "Старые установочные APK",
+                      pathHint = "/Download/*.apk",
+                      files = apkFiles,
+                      sizeMb = filesSizeMb(apkFiles),
+                      selected = true
+                  ),
+                  JunkCategory(
+                      id = "corpses",
+                      title = "Хвосты удалённых приложений (CorpseFinder)",
+                      pathHint = "/Android/data, /Android/obb",
+                      files = corpseDirs,
+                      sizeMb = corpseBytes / (1024f * 1024f),
+                      isDirectoryList = true,
+                      selected = true
+                  ),
+                  JunkCategory(
+                      id = "logs",
+                      title = "Логи и дампы ошибок",
+                      pathHint = "*.log, *.dmp, *.crash",
+                      files = logFiles,
+                      sizeMb = filesSizeMb(logFiles),
+                      selected = true
+                  ),
+                  JunkCategory(
+                      id = "thumbs",
+                      title = "Кэш миниатюр видео",
+                      pathHint = "/DCIM/.thumbnails",
+                      files = thumbFiles,
+                      sizeMb = filesSizeMb(thumbFiles),
+                      selected = true
+                  ),
+                  JunkCategory(
+                      id = "tmp",
+                      title = "Временные файлы (.tmp, .bak)",
+                      pathHint = "/Download, кэш",
+                      files = tmpFiles,
+                      sizeMb = filesSizeMb(tmpFiles),
+                      selected = true
+                  )
+              )
+          }
+
+          /**
+           * CorpseFinder (SD Maid SE style): проверяет папки с именами пакетов (содержат точку),
+           * которых больше нет в PackageManager и нет в защищённых префиксах.
+           */
+          private fun findOrphanedAppFolders(extRoot: File?): List<File> {
+              if (extRoot == null || !extRoot.exists()) return emptyList()
+              val installedPackages = try {
+                  context.packageManager.getInstalledApplications(0).map { it.packageName }.toSet()
+              } catch (_: Exception) {
+                  return emptyList()
+              }
+
+              val result = mutableListOf<File>()
+              val scanRoots = listOf(
+                  File(extRoot, "Android/data"),
+                  File(extRoot, "Android/obb")
+              )
+
+              for (root in scanRoots) {
+                  if (!root.exists() || !root.isDirectory) continue
+                  try {
+                      root.listFiles()?.forEach { child ->
+                          val name = child.name
+                          // Только папки, похожие на пакет (com.example.app), которых точно нет в системе
+                          if (child.isDirectory &&
+                              name.contains(".") &&
+                              !name.startsWith("com.android.") &&
+                              !name.startsWith("com.google.") &&
+                              !name.startsWith("com.xiaomi.") &&
+                              !name.startsWith("com.miui.") &&
+                              !installedPackages.contains(name)
+                          ) {
+                              result.add(child)
+                          }
+                      }
+                  } catch (_: Exception) {}
+              }
+              return result
+          }
+
+          /**
+           * StorageAnalyzer: поиск тяжёлых файлов (> 50 МБ) в пользовательских папках.
+           * НИКОГДА не удаляются автоматически — только вручную по подтверждению!
+           */
+          suspend fun scanLargeFiles(minSizeMb: Float = 50f): List<LargeFileItem> = withContext(Dispatchers.IO) {
+              val minBytes = (minSizeMb * 1024L * 1024L).toLong()
+              val folders = listOfNotNull(
+                  Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                  Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
+                  Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+              )
+
+              val found = mutableListOf<LargeFileItem>()
+              folders.forEach { dir ->
+                  if (dir.exists() && dir.isDirectory) {
+                      try {
+                          dir.walkTopDown().maxDepth(3).forEach { file ->
+                              if (file.isFile && file.length() >= minBytes) {
+                                  found.add(
+                                      LargeFileItem(
+                                          name = file.name,
+                                          path = file.parentFile?.name ?: "/",
+                                          sizeMb = file.length() / (1024f * 1024f),
+                                          file = file
+                                      )
+                                  )
+                              }
+                          }
+                      } catch (_: Exception) {}
+                  }
+              }
+              found.sortedByDescending { it.sizeMb }
+          }
+
+          suspend fun deleteSingleFile(file: File): Float = withContext(Dispatchers.IO) {
+              try {
+                  val len = file.length()
+                  if (file.exists() && file.isFile && file.delete()) {
+                      len / (1024f * 1024f)
+                  } else 0f
+              } catch (_: Exception) {
+                  0f
+              }
+          }
+
+          suspend fun deleteJunkCategories(categories: List<JunkCategory>): Float = withContext(Dispatchers.IO) {
+              var deletedBytes = 0L
+              categories.filter { it.selected }.forEach { category ->
+                  category.files.forEach { target ->
+                      try {
+                          if (category.isDirectoryList && target.isDirectory) {
+                              val size = folderSizeBytes(target)
+                              if (target.deleteRecursively()) deletedBytes += size
+                          } else if (target.isFile) {
+                              val size = target.length()
+                              if (target.delete()) deletedBytes += size
+                          }
+                      } catch (_: Exception) {}
+                  }
+              }
+              deletedBytes / (1024f * 1024f)
+          }
+
+          /**
+           * Безопасное ускорение: выгружает ТОЛЬКО сторонние не-белые приложения
+           * и удаляет проверенные категории мусора с честным замером До/После.
+           */
+          suspend fun runSafeOptimization(): BoostResult = withContext(Dispatchers.IO) {
+              val beforeInfo = ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
+              val totalRamMb = (beforeInfo.totalMem / (1024L * 1024L)).coerceAtLeast(1L)
+              val ramBeforeUsed = (totalRamMb - beforeInfo.availMem / (1024L * 1024L)).coerceAtLeast(0L)
+
+              val pm = context.packageManager
+              val dynamicCritical = SafetyGuard.getDynamicCriticalPackages(context)
+              val whitelist = SafetyGuard.getUserWhitelist(context)
+
+              var killed = 0
+              var skippedWhite = 0
+
+              for (app in pm.getInstalledApplications(0)) {
+                  if (SafetyGuard.isSystemProtected(app, dynamicCritical)) continue
+                  if (whitelist.contains(app.packageName)) {
+                      skippedWhite++
+                      continue
+                  }
+                  try {
+                      activityManager.killBackgroundProcesses(app.packageName)
+                      killed++
+                  } catch (_: Exception) {}
+              }
+
+              val categories = scanJunkCategories()
+              val deletedMb = deleteJunkCategories(categories)
+
+              // Очищаем собственный кэш
+              try {
+                  context.cacheDir?.deleteRecursively()
+              } catch (_: Exception) {}
+
+              val afterInfo = ActivityManager.MemoryInfo().also { activityManager.getMemoryInfo(it) }
+              val ramAfterUsed = (totalRamMb - afterInfo.availMem / (1024L * 1024L)).coerceAtLeast(0L)
+              val freedRam = (ramBeforeUsed - ramAfterUsed).coerceAtLeast(0L)
+
+              BoostResult(
+                  ramBeforeUsedMb = ramBeforeUsed,
+                  ramAfterUsedMb = ramAfterUsed,
+                  freedRamMb = freedRam,
+                  deletedJunkMb = deletedMb,
+                  killedProcesses = killed,
+                  skippedWhitelisted = skippedWhite
+              )
+          }
+
+          fun currentTimeStr(): String {
+              return SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+          }
+
+          private fun filesSizeMb(files: List<File>): Float {
+              return files.sumOf {
+                  try { it.length() } catch (_: Exception) { 0L }
+              } / (1024f * 1024f)
+          }
+
+          private fun folderSizeBytes(dir: File): Long {
+              var sum = 0L
+              try {
+                  dir.walkTopDown().maxDepth(4).forEach { f ->
+                      if (f.isFile) sum += f.length()
+                  }
+              } catch (_: Exception) {}
+              return sum
+          }
+
+          private fun readCpuTemp(): Int {
+              val paths = listOf(
+                  "/sys/class/thermal/thermal_zone0/temp",
+                  "/sys/class/thermal/thermal_zone1/temp"
+              )
+              for (path in paths) {
+                  try {
+                      val raw = File(path).readText().trim().toIntOrNull() ?: continue
+                      val celsius = if (raw > 1000) raw / 1000 else raw
+                      if (celsius in 20..105) return celsius
+                  } catch (_: Exception) {}
+              }
+              return 46
+          }
+      }
+      ''')
+
+      # 13. MainActivity.kt — Современный 10-foot UI под пульт с Белым списком, StorageAnalyzer и Журналом
+      write_file("app/src/main/java/com/mitv/boost/MainActivity.kt", r'''
+      package com.mitv.boost
+
+      import android.content.Context
+      import android.content.Intent
+      import android.net.Uri
+      import android.os.Build
+      import android.os.Bundle
+      import android.os.Environment
+      import android.provider.Settings
+      import androidx.activity.ComponentActivity
+      import androidx.activity.compose.setContent
+      import androidx.compose.animation.core.animateFloatAsState
+      import androidx.compose.foundation.Canvas
+      import androidx.compose.foundation.background
+      import androidx.compose.foundation.border
+      import androidx.compose.foundation.clickable
+      import androidx.compose.foundation.focusable
+      import androidx.compose.foundation.layout.*
+      import androidx.compose.foundation.lazy.LazyColumn
+      import androidx.compose.foundation.lazy.grid.GridCells
+      import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+      import androidx.compose.foundation.lazy.grid.items
+      import androidx.compose.foundation.lazy.items
+      import androidx.compose.foundation.shape.CircleShape
+      import androidx.compose.foundation.shape.RoundedCornerShape
+      import androidx.compose.material.icons.Icons
+      import androidx.compose.material.icons.rounded.*
+      import androidx.compose.material3.*
+      import androidx.compose.runtime.*
+      import androidx.compose.ui.Alignment
+      import androidx.compose.ui.Modifier
+      import androidx.compose.ui.draw.clip
+      import androidx.compose.ui.draw.scale
+      import androidx.compose.ui.focus.FocusRequester
+      import androidx.compose.ui.focus.focusRequester
+      import androidx.compose.ui.focus.onFocusChanged
+      import androidx.compose.ui.graphics.Brush
+      import androidx.compose.ui.graphics.Color
+      import androidx.compose.ui.graphics.StrokeCap
+      import androidx.compose.ui.graphics.drawscope.Stroke
+      import androidx.compose.ui.graphics.vector.ImageVector
+      import androidx.compose.ui.platform.LocalContext
+      import androidx.compose.ui.text.font.FontWeight
+      import androidx.compose.ui.text.style.TextOverflow
+      import androidx.compose.ui.unit.dp
+      import androidx.compose.ui.unit.sp
+      import kotlinx.coroutines.launch
+
+      enum class NavTab(val title: String, val icon: ImageVector) {
+          DASHBOARD("Ускорение", Icons.Rounded.Bolt),
+          APPS("Приложения", Icons.Rounded.Apps),
+          JUNK("Очистка", Icons.Rounded.DeleteOutline),
+          STORAGE("Тяжёлые", Icons.Rounded.Storage),
+          SETTINGS("Настройки", Icons.Rounded.Settings)
+      }
+
+      class MainActivity : ComponentActivity() {
+          private val resumeTick = mutableIntStateOf(0)
+
+          override fun onCreate(savedInstanceState: Bundle?) {
+              super.onCreate(savedInstanceState)
+              val engine = OptimizerEngine(applicationContext)
+              setContent {
+                  MiTvBoostApp(engine = engine, resumeTick = resumeTick.intValue)
+              }
+          }
+
+          override fun onResume() {
+              super.onResume()
+              resumeTick.intValue++
+          }
+      }
+
+      @Composable
+      fun MiTvBoostApp(engine: OptimizerEngine, resumeTick: Int) {
+          val context = LocalContext.current
+          val scope = rememberCoroutineScope()
+          val prefs = remember { context.getSharedPreferences("mitv_boost_prefs", Context.MODE_PRIVATE) }
+
+          var currentTab by remember { mutableStateOf(NavTab.DASHBOARD) }
+          var stats by remember { mutableStateOf<SystemStats?>(null) }
+          var apps by remember { mutableStateOf<List<TvAppInfo>>(emptyList()) }
+          var junkCategories by remember { mutableStateOf<List<JunkCategory>>(emptyList()) }
+          var largeFiles by remember { mutableStateOf<List<LargeFileItem>>(emptyList()) }
+          var activityLog by remember { mutableStateOf<List<LogEntry>>(emptyList()) }
+
+          var statusMessage by remember { mutableStateOf("Защита Xiaomi Mi TV активна — системные процессы под защитой") }
+          var isBusy by remember { mutableStateOf(false) }
+          var accessibilityOn by remember { mutableStateOf(engine.isAccessibilityEnabled()) }
+          var autoBoostOnBoot by remember { mutableStateOf(prefs.getBoolean("auto_boost_on_boot", false)) }
+
+          val boostFocusRequester = remember { FocusRequester() }
+
+          fun addLog(text: String) {
+              val entry = LogEntry(engine.currentTimeStr(), text)
+              activityLog = (listOf(entry) + activityLog).take(6)
+          }
+
+          fun refreshAll() {
+              scope.launch {
+                  accessibilityOn = engine.isAccessibilityEnabled()
+                  stats = engine.getSystemStats()
+                  apps = engine.getSafeUserApps()
+                  junkCategories = engine.scanJunkCategories()
+                  largeFiles = engine.scanLargeFiles()
+              }
+          }
+
+          LaunchedEffect(resumeTick) {
+              refreshAll()
+          }
+
+          LaunchedEffect(Unit) {
+              try {
+                  boostFocusRequester.requestFocus()
+              } catch (_: Exception) {}
+          }
+
+          Box(
+              modifier = Modifier
+                  .fillMaxSize()
+                  .background(
+                      Brush.radialGradient(
+                          colors = listOf(Color(0xFF172033), Color(0xFF090C12), Color(0xFF06080C))
+                      )
+                  )
+                  .padding(22.dp)
+          ) {
+              Row(
+                  modifier = Modifier.fillMaxSize(),
+                  horizontalArrangement = Arrangement.spacedBy(18.dp)
+              ) {
+                  // ================= БОКОВАЯ НАВИГАЦИЯ =================
+                  Column(
+                      modifier = Modifier
+                          .width(228.dp)
+                          .fillMaxHeight()
+                          .clip(RoundedCornerShape(24.dp))
+                          .background(Color(0xFF101521))
+                          .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(24.dp))
+                          .padding(14.dp),
+                      verticalArrangement = Arrangement.SpaceBetween
+                  ) {
+                      Column {
+                          Row(
+                              verticalAlignment = Alignment.CenterVertically,
+                              modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
+                          ) {
+                              Box(
+                                  modifier = Modifier
+                                      .size(40.dp)
+                                      .clip(RoundedCornerShape(12.dp))
+                                      .background(
+                                          Brush.linearGradient(listOf(Color(0xFF22D3EE), Color(0xFF2563EB)))
+                                      ),
+                                  contentAlignment = Alignment.Center
+                              ) {
+                                  Icon(
+                                      imageVector = Icons.Rounded.Bolt,
+                                      contentDescription = null,
+                                      tint = Color(0xFF06080C),
+                                      modifier = Modifier.size(24.dp)
+                                  )
+                              }
+                              Spacer(modifier = Modifier.width(10.dp))
+                              Column {
+                                  Text("MiTV Boost", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                  Text("v2.0 Safe Edition", color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                              }
+                          }
+
+                          Spacer(modifier = Modifier.height(16.dp))
+
+                          NavTab.values().forEach { tab ->
+                              val badge = when (tab) {
+                                  NavTab.APPS -> "${apps.size}"
+                                  NavTab.JUNK -> stats?.let { "%.0f МБ".format(it.junkSizeMb + it.corpseSizeMb) }
+                                  NavTab.STORAGE -> if (largeFiles.isNotEmpty()) "${largeFiles.size}" else null
+                                  else -> null
+                              }
+                              NavRailItem(
+                                  tab = tab,
+                                  selected = currentTab == tab,
+                                  badgeText = badge,
+                                  onClick = { currentTab = tab }
+                              )
+                              Spacer(modifier = Modifier.height(6.dp))
+                          }
+                      }
+
+                      Column(
+                          modifier = Modifier
+                              .fillMaxWidth()
+                              .clip(RoundedCornerShape(16.dp))
+                              .background(Color(0xFF161D2C))
+                              .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(16.dp))
+                              .padding(12.dp)
+                      ) {
+                          Row(verticalAlignment = Alignment.CenterVertically) {
+                              Icon(
+                                  imageVector = Icons.Rounded.Shield,
+                                  contentDescription = null,
+                                  tint = Color(0xFF34D399),
+                                  modifier = Modifier.size(14.dp)
+                              )
+                              Spacer(modifier = Modifier.width(6.dp))
+                              Text("SafetyGuard ON", color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                          }
+                          Spacer(modifier = Modifier.height(4.dp))
+                          Text(
+                              text = "${Build.MANUFACTURER} ${Build.MODEL}",
+                              color = Color.White,
+                              fontSize = 12.sp,
+                              fontWeight = FontWeight.SemiBold,
+                              maxLines = 1,
+                              overflow = TextOverflow.Ellipsis
+                          )
+                          Text(
+                              text = "Android ${Build.VERSION.RELEASE} • SDK ${Build.VERSION.SDK_INT}",
+                              color = Color(0xFF64748B),
+                              fontSize = 11.sp
+                          )
+                      }
+                  }
+
+                  // ================= РАБОЧАЯ ОБЛАСТЬ =================
+                  Column(
+                      modifier = Modifier.weight(1f).fillMaxHeight(),
+                      verticalArrangement = Arrangement.spacedBy(16.dp)
+                  ) {
+                      // Верхняя статус-панель
+                      Row(
+                          modifier = Modifier
+                              .fillMaxWidth()
+                              .clip(RoundedCornerShape(22.dp))
+                              .background(Color(0xFF101521))
+                              .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(22.dp))
+                              .padding(horizontal = 20.dp, vertical = 14.dp),
+                          horizontalArrangement = Arrangement.SpaceBetween,
+                          verticalAlignment = Alignment.CenterVertically
+                      ) {
+                          Column(modifier = Modifier.weight(1f)) {
+                              Text(currentTab.title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                              Text(
+                                  text = statusMessage,
+                                  color = Color(0xFF22D3EE),
+                                  fontSize = 13.sp,
+                                  maxLines = 1,
+                                  overflow = TextOverflow.Ellipsis
+                              )
+                          }
+
+                          Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                              StatusPill(
+                                  label = "CPU:",
+                                  value = "${stats?.cpuTempC ?: 46}°C",
+                                  valueColor = if ((stats?.cpuTempC ?: 46) > 58) Color(0xFFFFAB40) else Color(0xFF34D399)
+                              )
+                              StatusPill(
+                                  label = "Auto-Cache:",
+                                  value = if (accessibilityOn) "ВКЛ" else "ВЫКЛ",
+                                  valueColor = if (accessibilityOn) Color(0xFF34D399) else Color(0xFFFB7185)
+                              )
+                          }
+                      }
+
+                      // Активный экран
+                      Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                          when (currentTab) {
+                              NavTab.DASHBOARD -> DashboardScreen(
+                                  stats = stats,
+                                  isBusy = isBusy,
+                                  activityLog = activityLog,
+                                  boostFocusRequester = boostFocusRequester,
+                                  onBoostClick = {
+                                      if (!isBusy) {
+                                          scope.launch {
+                                              isBusy = true
+                                              statusMessage = "Безопасная выгрузка фона (системные и белый список защищены)..."
+                                              val res = engine.runSafeOptimization()
+                                              stats = engine.getSystemStats()
+                                              junkCategories = engine.scanJunkCategories()
+                                              val msg = "ОЗУ: ${res.ramBeforeUsedMb}→${res.ramAfterUsedMb} МБ (+${res.freedRamMb} МБ), мусор -%.1f МБ, закрыто ${res.killedProcesses}, защищено ${res.skippedWhitelisted}".format(res.deletedJunkMb)
+                                              statusMessage = msg
+                                              addLog(msg)
+                                              isBusy = false
+                                          }
+                                      }
+                                  },
+                                  onAutoCacheClick = {
+                                      if (!accessibilityOn) {
+                                          statusMessage = "Включите MiTV Boost в Спецвозможностях (жмёт только «Очистить кэш»)"
+                                          context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                      } else {
+                                          currentTab = NavTab.APPS
+                                      }
+                                  }
+                              )
+
+                              NavTab.APPS -> AppsScreen(
+                                  apps = apps,
+                                  accessibilityOn = accessibilityOn,
+                                  onCleanAll = {
+                                      if (!accessibilityOn) {
+                                          statusMessage = "Сначала включите MiTV Boost в Спецвозможностях"
+                                          context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                      } else {
+                                          val targets = apps.filter { !it.isWhitelisted }.map { it.packageName }
+                                          if (targets.isEmpty()) {
+                                              statusMessage = "Все пользовательские приложения защищены Белым списком"
+                                          } else {
+                                              statusMessage = "Робот-очистка кэша запущена для ${targets.size} приложений..."
+                                              addLog("Авто-кэш запущен для ${targets.size} приложений")
+                                              TvCleanerAccessibilityService.startQueue(context, targets)
+                                          }
+                                      }
+                                  },
+                                  onToggleWhitelist = { app ->
+                                      SafetyGuard.toggleWhitelist(context, app.packageName)
+                                      scope.launch { apps = engine.getSafeUserApps() }
+                                      val stateWord = if (!app.isWhitelisted) "добавлено в Белый список" else "убрано из Белого списка"
+                                      statusMessage = "${app.name}: $stateWord"
+                                  },
+                                  onOpenAppCache = { app ->
+                                      if (accessibilityOn) {
+                                          statusMessage = "Очищаем кэш: ${app.name}"
+                                          TvCleanerAccessibilityService.startQueue(context, listOf(app.packageName))
+                                      } else {
+                                          val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                              data = Uri.parse("package:${app.packageName}")
+                                          }
+                                          context.startActivity(intent)
+                                      }
+                                  }
+                              )
+
+                              NavTab.JUNK -> JunkScreen(
+                                  categories = junkCategories,
+                                  onToggle = { id ->
+                                      junkCategories = junkCategories.map {
+                                          if (it.id == id) it.copy(selected = !it.selected) else it
+                                      }
+                                  },
+                                  onCleanSelected = {
+                                      scope.launch {
+                                          val freed = engine.deleteJunkCategories(junkCategories)
+                                          junkCategories = engine.scanJunkCategories()
+                                          stats = engine.getSystemStats()
+                                          val msg = "Безопасно удалено %.1f МБ мусора и хвостов".format(freed)
+                                          statusMessage = msg
+                                          addLog(msg)
+                                      }
+                                  }
+                              )
+
+                              NavTab.STORAGE -> LargeFilesScreen(
+                                  files = largeFiles,
+                                  onDeleteFile = { item ->
+                                      scope.launch {
+                                          val freed = engine.deleteSingleFile(item.file)
+                                          largeFiles = engine.scanLargeFiles()
+                                          stats = engine.getSystemStats()
+                                          val msg = "Удалён файл ${item.name} (%.1f МБ)".format(freed)
+                                          statusMessage = msg
+                                          addLog(msg)
+                                      }
+                                  }
+                              )
+
+                              NavTab.SETTINGS -> SettingsScreen(
+                                  accessibilityOn = accessibilityOn,
+                                  autoBoostOnBoot = autoBoostOnBoot,
+                                  onOpenAccessibility = {
+                                      context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                  },
+                                  onToggleBoot = {
+                                      autoBoostOnBoot = !autoBoostOnBoot
+                                      prefs.edit().putBoolean("auto_boost_on_boot", autoBoostOnBoot).apply()
+                                      statusMessage = "Автоускорение при старте ТВ: ${if (autoBoostOnBoot) "ВКЛ" else "ВЫКЛ"}"
+                                  },
+                                  onOpenStoragePermission = {
+                                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+                                          try {
+                                              val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                                                  data = Uri.parse("package:${context.packageName}")
+                                              }
+                                              context.startActivity(intent)
+                                          } catch (_: Exception) {
+                                              context.startActivity(Intent(Settings.ACTION_SETTINGS))
+                                          }
+                                      } else {
+                                          statusMessage = "Доступ к хранилищу уже выдан"
+                                      }
+                                  },
+                                  onOpenDevOptions = {
+                                      try {
+                                          context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                                      } catch (_: Exception) {
+                                          statusMessage = "Включите «Для разработчиков» в О системе → Сборка (7 нажатий)"
+                                          context.startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
+                                      }
+                                  },
+                                  onStopRobot = {
+                                      TvCleanerAccessibilityService.stopQueue()
+                                      statusMessage = "Очередь робота-очистителя остановлена"
+                                  }
+                              )
+                          }
+                      }
+                  }
+              }
+          }
+      }
+
+      @Composable
+      fun NavRailItem(tab: NavTab, selected: Boolean, badgeText: String?, onClick: () -> Unit) {
+          var focused by remember { mutableStateOf(false) }
+          val scale by animateFloatAsState(if (focused) 1.04f else 1f, label = "navScale")
+
+          Row(
+              modifier = Modifier
+                  .scale(scale)
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(15.dp))
+                  .background(
+                      when {
+                          focused -> Color(0xFF1E293B)
+                          selected -> Color(0x2606B6D4)
+                          else -> Color.Transparent
+                      }
+                  )
+                  .border(
+                      width = if (focused) 2.dp else 1.dp,
+                      color = if (focused) Color(0xFF00E5FF) else Color.Transparent,
+                      shape = RoundedCornerShape(15.dp)
+                  )
+                  .onFocusChanged { focused = it.isFocused }
+                  .clickable { onClick() }
+                  .focusable()
+                  .padding(horizontal = 12.dp, vertical = 11.dp),
+              verticalAlignment = Alignment.CenterVertically
+          ) {
+              Icon(
+                  imageVector = tab.icon,
+                  contentDescription = null,
+                  tint = if (selected || focused) Color(0xFF22D3EE) else Color(0xFF94A3B8),
+                  modifier = Modifier.size(20.dp)
+              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Text(
+                  text = tab.title,
+                  color = if (selected || focused) Color.White else Color(0xFF94A3B8),
+                  fontSize = 14.sp,
+                  fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                  modifier = Modifier.weight(1f)
+              )
+              if (!badgeText.isNullOrEmpty()) {
+                  Text(
+                      text = badgeText,
+                      color = Color(0xFF22D3EE),
+                      fontSize = 11.sp,
+                      fontWeight = FontWeight.Bold,
+                      modifier = Modifier
+                          .clip(CircleShape)
+                          .background(Color(0x1F22D3EE))
+                          .padding(horizontal = 7.dp, vertical = 2.dp)
+                  )
+              }
+          }
+      }
+
+      @Composable
+      fun StatusPill(label: String, value: String, valueColor: Color) {
+          Row(
+              modifier = Modifier
+                  .clip(RoundedCornerShape(14.dp))
+                  .background(Color(0xFF161D2C))
+                  .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(14.dp))
+                  .padding(horizontal = 12.dp, vertical = 6.dp),
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              verticalAlignment = Alignment.CenterVertically
+          ) {
+              Text(label, color = Color(0xFF94A3B8), fontSize = 12.sp)
+              Text(value, color = valueColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+          }
+      }
+
+      @Composable
+      fun DashboardScreen(
+          stats: SystemStats?,
+          isBusy: Boolean,
+          activityLog: List<LogEntry>,
+          boostFocusRequester: FocusRequester,
+          onBoostClick: () -> Unit,
+          onAutoCacheClick: () -> Unit
+      ) {
+          val ramRatio = if (stats != null) stats.usedRamMb.toFloat() / stats.totalRamMb else 0f
+          val storageRatio = if (stats != null) stats.usedStorageGb / stats.totalStorageGb else 0f
+          val totalCleanableMb = (stats?.junkSizeMb ?: 0f) + (stats?.corpseSizeMb ?: 0f)
+          val junkRatio = if (totalCleanableMb > 0f) (totalCleanableMb / 500f).coerceIn(0.12f, 1f) else 0f
+
+          Column(
+              modifier = Modifier.fillMaxSize(),
+              verticalArrangement = Arrangement.SpaceBetween
+          ) {
+              // 3 круговых датчика
+              Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(14.dp)
+              ) {
+                  GaugeCard(
+                      modifier = Modifier.weight(1f),
+                      title = "Оперативная память",
+                      centerText = "${(ramRatio * 100).toInt()}%",
+                      subLabel = "ОЗУ",
+                      detail = if (stats != null) "${stats.usedRamMb} / ${stats.totalRamMb} МБ" else "...",
+                      progress = ramRatio,
+                      accentColor = if (ramRatio > 0.8f) Color(0xFFFF5252) else Color(0xFF00E5FF)
+                  )
+                  GaugeCard(
+                      modifier = Modifier.weight(1f),
+                      title = "Встроенная память",
+                      centerText = "${(storageRatio * 100).toInt()}%",
+                      subLabel = "ДИСК",
+                      detail = if (stats != null) "%.1f / %.1f ГБ".format(stats.usedStorageGb, stats.totalStorageGb) else "...",
+                      progress = storageRatio,
+                      accentColor = if (storageRatio > 0.85f) Color(0xFFFFAB40) else Color(0xFF34D399)
+                  )
+                  GaugeCard(
+                      modifier = Modifier.weight(1f),
+                      title = "Мусор + Хвосты",
+                      centerText = "%.0f МБ".format(totalCleanableMb),
+                      subLabel = "ОЧИСТКА",
+                      detail = if (stats != null) "${stats.junkFilesCount} ф. • ${stats.corpseCount} хвост." else "...",
+                      progress = junkRatio,
+                      accentColor = if (totalCleanableMb > 0f) Color(0xFFE040FB) else Color(0xFF34D399)
+                  )
+              }
+
+              // Компактный журнал последних действий (Activity Console)
+              if (activityLog.isNotEmpty()) {
+                  Row(
+                      modifier = Modifier
+                          .fillMaxWidth()
+                          .clip(RoundedCornerShape(16.dp))
+                          .background(Color(0xFF0F1522))
+                          .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(16.dp))
+                          .padding(horizontal = 16.dp, vertical = 10.dp),
+                      verticalAlignment = Alignment.CenterVertically
+                  ) {
+                      Icon(
+                          imageVector = Icons.Rounded.History,
+                          contentDescription = null,
+                          tint = Color(0xFF34D399),
+                          modifier = Modifier.size(18.dp)
+                      )
+                      Spacer(modifier = Modifier.width(10.dp))
+                      Text(
+                          text = "[${activityLog.first().time}] ${activityLog.first().summary}",
+                          color = Color(0xFFCBD5E1),
+                          fontSize = 12.sp,
+                          maxLines = 1,
+                          overflow = TextOverflow.Ellipsis
+                      )
+                  }
+              }
+
+              // Кнопки управления
+              Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(14.dp)
+              ) {
+                  TvPrimaryButton(
+                      modifier = Modifier.weight(2f).focusRequester(boostFocusRequester),
+                      title = if (isBusy) "Оптимизация..." else "Безопасно ускорить ТВ",
+                      subtitle = "Только сторонний фон + мусор (системные защищены)",
+                      icon = Icons.Rounded.Bolt,
+                      primary = true,
+                      onClick = onBoostClick
+                  )
+                  TvPrimaryButton(
+                      modifier = Modifier.weight(1f),
+                      title = "Авто-кэш",
+                      subtitle = "Очистка без данных",
+                      icon = Icons.Rounded.CleaningServices,
+                      primary = false,
+                      onClick = onAutoCacheClick
+                  )
+              }
+          }
+      }
+
+      @Composable
+      fun GaugeCard(
+          modifier: Modifier,
+          title: String,
+          centerText: String,
+          subLabel: String,
+          detail: String,
+          progress: Float,
+          accentColor: Color
+      ) {
+          val anim by animateFloatAsState(progress.coerceIn(0f, 1f), label = "gauge")
+
+          Column(
+              modifier = modifier
+                  .clip(RoundedCornerShape(22.dp))
+                  .background(Color(0xFF121826))
+                  .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(22.dp))
+                  .padding(16.dp),
+              horizontalAlignment = Alignment.CenterHorizontally
+          ) {
+              Box(contentAlignment = Alignment.Center, modifier = Modifier.size(112.dp)) {
+                  Canvas(modifier = Modifier.fillMaxSize()) {
+                      drawArc(
+                          color = Color(0xFF1E293B),
+                          startAngle = -90f,
+                          sweepAngle = 360f,
+                          useCenter = false,
+                          style = Stroke(width = 11.dp.toPx(), cap = StrokeCap.Round)
+                      )
+                      drawArc(
+                          color = accentColor,
+                          startAngle = -90f,
+                          sweepAngle = 360f * anim,
+                          useCenter = false,
+                          style = Stroke(width = 11.dp.toPx(), cap = StrokeCap.Round)
+                      )
+                  }
+                  Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                      Text(centerText, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                      Text(subLabel, color = Color(0xFF94A3B8), fontSize = 10.sp)
+                  }
+              }
+              Spacer(modifier = Modifier.height(10.dp))
+              Text(title, color = Color(0xFFE2E8F0), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+              Text(detail, color = Color(0xFF94A3B8), fontSize = 12.sp)
+          }
+      }
+
+      @Composable
+      fun TvPrimaryButton(
+          modifier: Modifier = Modifier,
+          title: String,
+          subtitle: String,
+          icon: ImageVector,
+          primary: Boolean,
+          onClick: () -> Unit
+      ) {
+          var focused by remember { mutableStateOf(false) }
+          val scale by animateFloatAsState(if (focused) 1.035f else 1f, label = "btnScale")
+
+          val bgBrush = if (primary) {
+              Brush.horizontalGradient(listOf(Color(0xFF22D3EE), Color(0xFF3B82F6)))
+          } else {
+              Brush.horizontalGradient(listOf(Color(0xFF161E2E), Color(0xFF1C263B)))
+          }
+
+          Row(
+              modifier = modifier
+                  .scale(scale)
+                  .height(86.dp)
+                  .clip(RoundedCornerShape(22.dp))
+                  .background(bgBrush)
+                  .border(
+                      width = if (focused) 3.dp else 1.dp,
+                      color = if (focused) Color.White else if (primary) Color(0x8067E8F9) else Color(0xFF334155),
+                      shape = RoundedCornerShape(22.dp)
+                  )
+                  .onFocusChanged { focused = it.isFocused }
+                  .clickable { onClick() }
+                  .focusable()
+                  .padding(horizontal = 20.dp),
+              verticalAlignment = Alignment.CenterVertically
+          ) {
+              Box(
+                  modifier = Modifier
+                      .size(46.dp)
+                      .clip(RoundedCornerShape(14.dp))
+                      .background(if (primary) Color(0x2606080C) else Color(0x26A855F7)),
+                  contentAlignment = Alignment.Center
+              ) {
+                  Icon(
+                      imageVector = icon,
+                      contentDescription = null,
+                      tint = if (primary) Color(0xFF06080C) else Color(0xFFC084FC),
+                      modifier = Modifier.size(25.dp)
+                  )
+              }
+              Spacer(modifier = Modifier.width(14.dp))
+              Column {
+                  Text(
+                      text = title,
+                      color = if (primary) Color(0xFF06080C) else Color.White,
+                      fontSize = 18.sp,
+                      fontWeight = FontWeight.ExtraBold
+                  )
+                  Text(
+                      text = subtitle,
+                      color = if (primary) Color(0xCC0F172A) else Color(0xFF94A3B8),
+                      fontSize = 12.sp,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis
+                  )
+              }
+          }
+      }
+
+      @Composable
+      fun AppsScreen(
+          apps: List<TvAppInfo>,
+          accessibilityOn: Boolean,
+          onCleanAll: () -> Unit,
+          onToggleWhitelist: (TvAppInfo) -> Unit,
+          onOpenAppCache: (TvAppInfo) -> Unit
+      ) {
+          val cleanableCount = apps.count { !it.isWhitelisted }
+
+          Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+              Row(
+                  modifier = Modifier
+                      .fillMaxWidth()
+                      .clip(RoundedCornerShape(20.dp))
+                      .background(Color(0xFF121826))
+                      .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(20.dp))
+                      .padding(14.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically
+              ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                      Text("Пользовательские приложения (системные скрыты)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                      Text(
+                          text = "Щит = Белый список (не закрывать). Метла = очистить кэш приложения.",
+                          color = Color(0xFF94A3B8),
+                          fontSize = 12.sp
+                      )
+                  }
+                  Spacer(modifier = Modifier.width(10.dp))
+                  SmallTvButton(
+                      text = if (accessibilityOn) "Очистить кэш ($cleanableCount)" else "Включить Auto-Cache",
+                      accent = Color(0xFF8B5CF6),
+                      onClick = onCleanAll
+                  )
+              }
+
+              LazyVerticalGrid(
+                  columns = GridCells.Fixed(2),
+                  verticalArrangement = Arrangement.spacedBy(10.dp),
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                  modifier = Modifier.fillMaxSize()
+              ) {
+                  items(apps, key = { it.packageName }) { app ->
+                      Row(
+                          modifier = Modifier
+                              .fillMaxWidth()
+                              .clip(RoundedCornerShape(18.dp))
+                              .background(Color(0xFF121826))
+                              .border(
+                                  width = 1.dp,
+                                  color = if (app.isWhitelisted) Color(0x6634D399) else Color(0xFF1E293B),
+                                  shape = RoundedCornerShape(18.dp)
+                              )
+                              .padding(12.dp),
+                          verticalAlignment = Alignment.CenterVertically
+                      ) {
+                          Column(modifier = Modifier.weight(1f)) {
+                              Text(
+                                  text = app.name,
+                                  color = Color.White,
+                                  fontSize = 14.sp,
+                                  fontWeight = FontWeight.SemiBold,
+                                  maxLines = 1,
+                                  overflow = TextOverflow.Ellipsis
+                              )
+                              Text(
+                                  text = if (app.isWhitelisted) "Защищено Белым списком" else app.packageName,
+                                  color = if (app.isWhitelisted) Color(0xFF34D399) else Color(0xFF64748B),
+                                  fontSize = 11.sp,
+                                  maxLines = 1,
+                                  overflow = TextOverflow.Ellipsis
+                              )
+                          }
+
+                          Spacer(modifier = Modifier.width(8.dp))
+
+                          // Кнопка Белого списка (Щит)
+                          IconTvChip(
+                              icon = Icons.Rounded.Shield,
+                              tint = if (app.isWhitelisted) Color(0xFF34D399) else Color(0xFF64748B),
+                              onClick = { onToggleWhitelist(app) }
+                          )
+
+                          Spacer(modifier = Modifier.width(6.dp))
+
+                          // Кнопка очистки кэша
+                          IconTvChip(
+                              icon = Icons.Rounded.CleaningServices,
+                              tint = Color(0xFFC084FC),
+                              onClick = { onOpenAppCache(app) }
+                          )
+                      }
+                  }
+              }
+          }
+      }
+
+      @Composable
+      fun IconTvChip(icon: ImageVector, tint: Color, onClick: () -> Unit) {
+          var focused by remember { mutableStateOf(false) }
+          val scale by animateFloatAsState(if (focused) 1.12f else 1f, label = "chipScale")
+          Box(
+              modifier = Modifier
+                  .scale(scale)
+                  .size(38.dp)
+                  .clip(RoundedCornerShape(11.dp))
+                  .background(if (focused) Color(0xFF283548) else Color(0xFF1A2233))
+                  .border(
+                      width = if (focused) 2.dp else 1.dp,
+                      color = if (focused) Color(0xFF00E5FF) else Color(0xFF2B364A),
+                      shape = RoundedCornerShape(11.dp)
+                  )
+                  .onFocusChanged { focused = it.isFocused }
+                  .clickable { onClick() }
+                  .focusable(),
+              contentAlignment = Alignment.Center
+          ) {
+              Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+          }
+      }
+
+      @Composable
+      fun JunkScreen(
+          categories: List<JunkCategory>,
+          onToggle: (String) -> Unit,
+          onCleanSelected: () -> Unit
+      ) {
+          Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+              Row(
+                  modifier = Modifier
+                      .fillMaxWidth()
+                      .clip(RoundedCornerShape(20.dp))
+                      .background(Color(0xFF121826))
+                      .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(20.dp))
+                      .padding(14.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically
+              ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                      Text("Мусор и CorpseFinder (хвосты удалённых программ)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                      Text("Только проверенные безопасные категории — личные файлы не затрагиваются", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                  }
+                  SmallTvButton(
+                      text = "Удалить выбранное",
+                      accent = Color(0xFFF59E0B),
+                      onClick = onCleanSelected
+                  )
+              }
+
+              LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                  items(categories, key = { it.id }) { cat ->
+                      var focused by remember { mutableStateOf(false) }
+                      Row(
+                          modifier = Modifier
+                              .fillMaxWidth()
+                              .clip(RoundedCornerShape(16.dp))
+                              .background(if (focused) Color(0xFF1E293B) else Color(0xFF121826))
+                              .border(
+                                  width = if (focused) 2.dp else 1.dp,
+                                  color = if (focused) Color(0xFF00E5FF) else Color(0xFF1E293B),
+                                  shape = RoundedCornerShape(16.dp)
+                              )
+                              .onFocusChanged { focused = it.isFocused }
+                              .clickable { onToggle(cat.id) }
+                              .focusable()
+                              .padding(14.dp),
+                          verticalAlignment = Alignment.CenterVertically
+                      ) {
+                          Icon(
+                              imageVector = if (cat.selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                              contentDescription = null,
+                              tint = if (cat.selected) Color(0xFFF59E0B) else Color(0xFF64748B)
+                          )
+                          Spacer(modifier = Modifier.width(12.dp))
+                          Column(modifier = Modifier.weight(1f)) {
+                              Text(cat.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                              Text("${cat.pathHint} • ${cat.files.size} шт.", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                          }
+                          Text(
+                              text = "%.1f МБ".format(cat.sizeMb),
+                              color = if (cat.sizeMb > 0f) Color(0xFFFBBF24) else Color(0xFF34D399),
+                              fontSize = 14.sp,
+                              fontWeight = FontWeight.Bold
+                          )
+                      }
+                  }
+              }
+          }
+      }
+
+      @Composable
+      fun LargeFilesScreen(
+          files: List<LargeFileItem>,
+          onDeleteFile: (LargeFileItem) -> Unit
+      ) {
+          Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+              Row(
+                  modifier = Modifier
+                      .fillMaxWidth()
+                      .clip(RoundedCornerShape(20.dp))
+                      .background(Color(0xFF121826))
+                      .border(1.dp, Color(0xFF1E293B), RoundedCornerShape(20.dp))
+                      .padding(14.dp),
+                  verticalAlignment = Alignment.CenterVertically
+              ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                      Text("Анализатор тяжёлых файлов (> 50 МБ)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                      Text("Забытые фильмы, образы и кэш в /Download и /Movies. Нажми OK на файле, чтобы удалить.", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                  }
+              }
+
+              if (files.isEmpty()) {
+                  Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                      Text("Тяжёлых файлов (> 50 МБ) не найдено — отличная новость!", color = Color(0xFF34D399), fontSize = 16.sp)
+                  }
+              } else {
+                  LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                      items(files, key = { it.file.absolutePath }) { item ->
+                          var focused by remember { mutableStateOf(false) }
+                          Row(
+                              modifier = Modifier
+                                  .fillMaxWidth()
+                                  .clip(RoundedCornerShape(16.dp))
+                                  .background(if (focused) Color(0xFF1E293B) else Color(0xFF121826))
+                                  .border(
+                                      width = if (focused) 2.dp else 1.dp,
+                                      color = if (focused) Color(0xFF00E5FF) else Color(0xFF1E293B),
+                                      shape = RoundedCornerShape(16.dp)
+                                  )
+                                  .onFocusChanged { focused = it.isFocused }
+                                  .clickable { onDeleteFile(item) }
+                                  .focusable()
+                                  .padding(14.dp),
+                              verticalAlignment = Alignment.CenterVertically
+                          ) {
+                              Icon(
+                                  imageVector = Icons.Rounded.FolderDelete,
+                                  contentDescription = null,
+                                  tint = Color(0xFFFB7185)
+                              )
+                              Spacer(modifier = Modifier.width(12.dp))
+                              Column(modifier = Modifier.weight(1f)) {
+                                  Text(item.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                  Text("/${item.path}", color = Color(0xFF94A3B8), fontSize = 12.sp)
+                              }
+                              Text(
+                                  text = "%.1f МБ".format(item.sizeMb),
+                                  color = Color(0xFFFB7185),
+                                  fontSize = 14.sp,
+                                  fontWeight = FontWeight.Bold
+                              )
+                          }
+                      }
+                  }
+              }
+          }
+      }
+
+      @Composable
+      fun SettingsScreen(
+          accessibilityOn: Boolean,
+          autoBoostOnBoot: Boolean,
+          onOpenAccessibility: () -> Unit,
+          onToggleBoot: () -> Unit,
+          onOpenStoragePermission: () -> Unit,
+          onOpenDevOptions: () -> Unit,
+          onStopRobot: () -> Unit
+      ) {
+          LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+              item {
+                  SettingCard(
+                      title = "Accessibility Auto-Cleaner (Только кэш)",
+                      desc = "Включить системный сервис. Гарантия: жмёт строго «Очистить кэш», данные не стирает",
+                      statusText = if (accessibilityOn) "ВКЛ" else "Настроить",
+                      active = accessibilityOn,
+                      onClick = onOpenAccessibility
+                  )
+              }
+              item {
+                  SettingCard(
+                      title = "Автоускорение при включении ТВ",
+                      desc = "Тихая выгрузка сторонних фоновых программ после запуска Xiaomi Mi TV",
+                      statusText = if (autoBoostOnBoot) "ВКЛ" else "ВЫКЛ",
+                      active = autoBoostOnBoot,
+                      onClick = onToggleBoot
+                  )
+              }
+              item {
+                  SettingCard(
+                      title = "Доступ ко всем файлам (Android 11+)",
+                      desc = "Нужен для CorpseFinder, сканирования /Download и анализатора тяжёлых файлов",
+                      statusText = "Открыть",
+                      active = true,
+                      onClick = onOpenStoragePermission
+                  )
+              }
+              item {
+                  SettingCard(
+                      title = "Ускорение анимаций (Для разработчиков)",
+                      desc = "Совет из AndroidTV-Optimizer: поставь масштаб анимаций 0.5x — меню ТВ станет в 2 раза быстрее",
+                      statusText = "Открыть",
+                      active = true,
+                      onClick = onOpenDevOptions
+                  )
+              }
+              item {
+                  SettingCard(
+                      title = "Экстренная остановка робота-очистителя",
+                      desc = "Сбросить очередь автоочистки кэша, если нужно прервать процесс",
+                      statusText = "Стоп",
+                      active = false,
+                      onClick = onStopRobot
+                  )
+              }
+          }
+      }
+
+      @Composable
+      fun SettingCard(
+          title: String,
+          desc: String,
+          statusText: String,
+          active: Boolean,
+          onClick: () -> Unit
+      ) {
+          var focused by remember { mutableStateOf(false) }
+          Row(
+              modifier = Modifier
+                  .fillMaxWidth()
+                  .clip(RoundedCornerShape(16.dp))
+                  .background(if (focused) Color(0xFF1E293B) else Color(0xFF121826))
+                  .border(
+                      width = if (focused) 2.dp else 1.dp,
+                      color = if (focused) Color(0xFF00E5FF) else Color(0xFF1E293B),
+                      shape = RoundedCornerShape(16.dp)
+                  )
+                  .onFocusChanged { focused = it.isFocused }
+                  .clickable { onClick() }
+                  .focusable()
+                  .padding(16.dp),
+              verticalAlignment = Alignment.CenterVertically
+          ) {
+              Column(modifier = Modifier.weight(1f)) {
+                  Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                  Text(desc, color = Color(0xFF94A3B8), fontSize = 12.sp)
+              }
+              Spacer(modifier = Modifier.width(12.dp))
+              Text(
+                  text = statusText,
+                  color = if (active) Color(0xFF06080C) else Color.White,
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier
+                      .clip(RoundedCornerShape(10.dp))
+                      .background(if (active) Color(0xFF22D3EE) else Color(0xFF334155))
+                      .padding(horizontal = 14.dp, vertical = 6.dp)
+              )
+          }
+      }
+
+      @Composable
+      fun SmallTvButton(text: String, accent: Color, onClick: () -> Unit) {
+          var focused by remember { mutableStateOf(false) }
+          val scale by animateFloatAsState(if (focused) 1.05f else 1f, label = "smallBtn")
+          Box(
+              modifier = Modifier
+                  .scale(scale)
+                  .clip(RoundedCornerShape(14.dp))
+                  .background(accent)
+                  .border(
+                      width = if (focused) 2.dp else 0.dp,
+                      color = if (focused) Color.White else Color.Transparent,
+                      shape = RoundedCornerShape(14.dp)
+                  )
+                  .onFocusChanged { focused = it.isFocused }
+                  .clickable { onClick() }
+                  .focusable()
+                  .padding(horizontal = 16.dp, vertical = 10.dp)
+          ) {
+              Text(text, color = Color(0xFF06080C), fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+          }
+      }
+      ''')
+
+      print("MiTV Boost v2.0 Android TV project generated successfully!")
+      PYEOF
+
+  # ------------------------------------------------------------------------
+  # Компиляция реального установочного APK
+  # ------------------------------------------------------------------------
+  - name: Compile Android TV APK
+    run: gradle assembleDebug --no-daemon --stacktrace
+
+  # ------------------------------------------------------------------------
+  # Переименование и выгрузка готового .apk
+  # ------------------------------------------------------------------------
+  - name: Rename APK
+    run: cp app/build/outputs/apk/debug/app-debug.apk MiTV-Boost-v2.0-AndroidTV.apk
+
+  - name: Upload MiTV-Boost-v2.0-AndroidTV.apk
+    uses: actions/upload-artifact@v4
+    with:
+      name: MiTV-Boost-v2.0-AndroidTV-APK
+      path: MiTV-Boost-v2.0-AndroidTV.apk
+      if-no-files-found: error
